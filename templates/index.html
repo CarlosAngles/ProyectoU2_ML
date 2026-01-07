@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AccidentMap Peru - Dashboard</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f5f6fa;
+            color: #2c3e50;
+            overflow-x: hidden;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 25px 30px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.15);
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+        }
+        
+        .header h1 {
+            font-size: 32px;
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+        
+        .header p {
+            opacity: 0.95;
+            font-size: 15px;
+        }
+        
+        /* Badge de actualización en vivo */
+        .live-badge {
+            position: absolute;
+            top: 30px;
+            right: 30px;
+            background: rgba(255, 255, 255, 0.2);
+            padding: 8px 15px;
+            border-radius: 20px;
+            font-size: 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .live-indicator {
+            width: 8px;
+            height: 8px;
+            background: #2ecc71;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+        
+        .live-indicator.updating {
+            background: #f39c12;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.2); }
+        }
+        
+        .update-notification {
+            position: fixed;
+            top: 100px;
+            right: 30px;
+            background: #2ecc71;
+            color: white;
+            padding: 15px 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(46, 204, 113, 0.3);
+            z-index: 2000;
+            opacity: 0;
+            transform: translateX(400px);
+            transition: all 0.3s ease;
+        }
+        
+        .update-notification.show {
+            opacity: 1;
+            transform: translateX(0);
+        }
+        
+        .container {
+            max-width: 100%;
+            padding: 0;
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 0;
+            background: white;
+            border-bottom: 2px solid #e1e8ed;
+        }
+        
+        .stat-card {
+            background: white;
+            padding: 25px 30px;
+            border-right: 1px solid #e1e8ed;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+        
+        .stat-card:last-child {
+            border-right: none;
+        }
+        
+        .stat-card:hover {
+            background: #f8f9fa;
+            transform: translateY(-2px);
+        }
+        
+        .stat-card::before {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: transparent;
+            transition: background 0.3s;
+        }
+        
+        .stat-card.danger:hover::before {
+            background: #e74c3c;
+        }
+        
+        .stat-card.warning:hover::before {
+            background: #f39c12;
+        }
+        
+        .stat-card.success:hover::before {
+            background: #27ae60;
+        }
+        
+        .stat-card.info:hover::before {
+            background: #3498db;
+        }
+        
+        .stat-card h3 {
+            font-size: 12px;
+            color: #7f8c8d;
+            margin-bottom: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            font-weight: 600;
+        }
+        
+        .stat-card .value {
+            font-size: 42px;
+            font-weight: 700;
+            color: #2c3e50;
+            line-height: 1;
+            transition: all 0.3s ease;
+        }
+        
+        .stat-card .value.updating {
+            opacity: 0.5;
+            transform: scale(0.95);
+        }
+        
+        .stat-card.danger .value {
+            color: #e74c3c;
+        }
+        
+        .stat-card.warning .value {
+            color: #f39c12;
+        }
+        
+        .stat-card.success .value {
+            color: #27ae60;
+        }
+        
+        .stat-card.info .value {
+            color: #3498db;
+        }
+        
+        .main-layout {
+            display: grid;
+            grid-template-columns: 1fr 400px;
+            height: calc(100vh - 180px);
+            gap: 0;
+        }
+        
+        .map-section {
+            background: white;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        #map {
+            height: 100%;
+            width: 100%;
+        }
+        
+        .map-controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 15px rgba(0,0,0,0.2);
+        }
+        
+        .map-controls h4 {
+            font-size: 12px;
+            color: #7f8c8d;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+        }
+        
+        .control-btn {
+            display: block;
+            width: 30%;
+            margin-left: auto;
+            margin-right: auto;
+            padding: 8px 12px;
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.2s;
+        }
+        
+        .control-btn:hover {
+            background: #667eea;
+            color: white;
+            border-color: #667eea;
+        }
+        
+        .sidebar {
+            background: #f8f9fa;
+            overflow-y: auto;
+            padding: 25px;
+            border-left: 2px solid #e1e8ed;
+        }
+        
+        .sidebar::-webkit-scrollbar {
+            width: 8px;
+        }
+        
+        .sidebar::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        
+        .sidebar::-webkit-scrollbar-thumb {
+            background: #667eea;
+            border-radius: 4px;
+        }
+        
+        .sidebar h2 {
+            font-size: 18px;
+            margin-bottom: 20px;
+            color: #2c3e50;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+        }
+        
+        .sidebar h2::before {
+            content: '';
+            width: 4px;
+            height: 20px;
+            background: #667eea;
+            margin-right: 10px;
+            border-radius: 2px;
+        }
+        
+        .zona-peligrosa {
+            background: white;
+            border-left: 4px solid #e74c3c;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 25px;
+            box-shadow: 0 2px 8px rgba(231, 76, 60, 0.1);
+        }
+        
+        .zona-peligrosa h3 {
+            color: #e74c3c;
+            font-size: 16px;
+            margin-bottom: 15px;
+            font-weight: 600;
+        }
+        
+        .zona-stat {
+            display: flex;
+            justify-content: space-between;
+            margin: 10px 0;
+            font-size: 14px;
+            padding: 5px 0;
+            border-bottom: 1px solid #f1f1f1;
+        }
+        
+        .zona-stat:last-child {
+            border-bottom: none;
+        }
+        
+        .zona-stat span {
+            color: #7f8c8d;
+        }
+        
+        .zona-stat strong {
+            color: #2c3e50;
+            font-weight: 600;
+        }
+        
+        .patrones-list {
+            list-style: none;
+            margin-bottom: 25px;
+        }
+        
+        .patron-item {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 12px;
+            border-left: 4px solid #3498db;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+            transition: all 0.2s;
+        }
+        
+        .patron-item:hover {
+            transform: translateX(5px);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        }
+        
+        .patron-item .patron-name {
+            font-weight: 600;
+            color: #2c3e50;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+        
+        .patron-item .patron-stats {
+            font-size: 13px;
+            color: #7f8c8d;
+        }
+        
+        .patron-badge {
+            display: inline-block;
+            background: #3498db;
+            color: white;
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: 600;
+            margin-left: 8px;
+        }
+        
+        .legend {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+        
+        .legend h3 {
+            font-size: 14px;
+            margin-bottom: 15px;
+            font-weight: 600;
+            color: #2c3e50;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin: 10px 0;
+            font-size: 13px;
+        }
+        
+        .legend-color {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            margin-right: 12px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.15);
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #7f8c8d;
+        }
+        
+        .loading::after {
+            content: '...';
+            animation: dots 1.5s infinite;
+        }
+        /* Modal general */
+#modal-accidente {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0,0,0,0.6);
+    z-index: 3000;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+/* Contenido del modal */
+#modal-accidente > div {
+    background: white;
+    width: 400px;
+    max-width: 90%;
+    padding: 25px 30px;
+    border-radius: 12px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    animation: modalShow 0.3s ease;
+}
+
+/* Animación al abrir */
+@keyframes modalShow {
+    0% { transform: translateY(-50px); opacity: 0; }
+    100% { transform: translateY(0); opacity: 1; }
+}
+
+/* Inputs del formulario */
+#modal-accidente input {
+    width: 100%;
+    padding: 10px 12px;
+    margin: 5px 0 15px 0;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 14px;
+}
+
+/* Botones */
+#modal-accidente button {
+    padding: 10px 15px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+    margin-right: 10px;
+    transition: 0.2s;
+}
+
+/* Botón Guardar */
+#modal-accidente button:first-of-type {
+    background: #667eea;
+    color: white;
+}
+#modal-accidente button:first-of-type:hover {
+    background: #5a67d8;
+}
+
+/* Botón Cancelar */
+#modal-accidente button:last-of-type {
+    background: #e74c3c;
+    color: white;
+}
+#modal-accidente button:last-of-type:hover {
+    background: #c0392b;
+}
+
+        
+        @keyframes dots {
+            0%, 20% { content: '.'; }
+            40% { content: '..'; }
+            60%, 100% { content: '...'; }
+        }
+        
+        @media (max-width: 1200px) {
+            .main-layout {
+                grid-template-columns: 1fr;
+                height: auto;
+            }
+            
+            .map-section {
+                height: 500px;
+            }
+            
+            .stats-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            
+            .stat-card {
+                border-bottom: 1px solid #e1e8ed;
+            }
+            
+            .live-badge {
+                position: static;
+                margin-top: 10px;
+            }
+        }
+        
+        @media (max-width: 768px) {
+            .header h1 {
+                font-size: 24px;
+            }
+            
+            .stats-grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .stat-card .value {
+                font-size: 36px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🗺️ AccidentMap Peru - Sistema Inteligente de Análisis</h1>
+        <p>Detección automática de zonas de riesgo mediante Machine Learning No Supervisado</p>
+        <div class="live-badge">
+            <div class="live-indicator" id="live-indicator"></div>
+            <span id="live-status">Monitoreo en vivo</span>
+        </div>
+        <button class="control-btn" onclick="abrirModal()">
+➕ Registrar Accidente
+</button>
+
+    </div>
+    
+    <div class="update-notification" id="update-notification">
+        ✓ Datos actualizados automáticamente
+    </div>
+    
+    <div class="container">
+        <div class="stats-grid">
+            <div class="stat-card danger">
+                <h3>Zonas de Alto Riesgo</h3>
+                <div class="value" id="zonas-riesgo">-</div>
+            </div>
+            
+            <div class="stat-card warning">
+                <h3>Patrones Detectados</h3>
+                <div class="value" id="patrones">-</div>
+            </div>
+            
+            <div class="stat-card success">
+                <h3>Anomalías Recientes</h3>
+                <div class="value" id="anomalias">-</div>
+            </div>
+            
+            <div class="stat-card info">
+                <h3>Total Accidentes</h3>
+                <div class="value" id="total-accidentes">-</div>
+            </div>
+        </div>
+        
+        <div class="main-layout">
+            <div class="map-section">
+                <div id="map"></div>
+                <div class="map-controls">
+                    <h4>Vista Rápida</h4>
+                    <button class="control-btn" onclick="resetView()">🌍 Vista General</button>
+                    <button class="control-btn" onclick="showRiskZones()">🔴 Zonas de Riesgo</button>
+                    <button class="control-btn" onclick="showAnomalies()">⚠️ Anomalías</button>
+                </div>
+            </div>
+            
+            <div class="sidebar">
+                <h2>📊 Análisis Detallado</h2>
+                
+                <div class="zona-peligrosa" id="zona-peligrosa">
+                    <h3>🔴 Zona Más Peligrosa</h3>
+                    <div class="loading">Cargando datos</div>
+                </div>
+                
+                <h2>📈 Patrones Identificados</h2>
+                <ul class="patrones-list" id="patrones-list">
+                    <li class="loading">Cargando patrones</li>
+                </ul>
+                
+                <div class="legend">
+                    <h3>🎨 Leyenda del Mapa</h3>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #dc3545;"></div>
+                        <span>Riesgo Alto (100+ accidentes)</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #fd7e14;"></div>
+                        <span>Riesgo Medio (50-100 accidentes)</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #ffc107;"></div>
+                        <span>Riesgo Bajo (< 50 accidentes)</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: #6c757d;"></div>
+                        <span>⚠️ Anomalía Detectada</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+   <div id="modal-accidente" style="display:none;
+position:fixed;top:0;left:0;width:100%;height:100%;
+background:rgba(0,0,0,0.6);z-index:3000;">
+
+<div style="background:white;
+width:400px;
+margin:80px auto;
+padding:25px;
+border-radius:10px;">
+
+<div id="modal" style="
+    width: 400px; 
+    max-height: 80vh;  /* Altura máxima: 80% del viewport */
+    padding: 20px; 
+    background-color: white; 
+    border-radius: 10px; 
+    box-shadow: 0 4px 10px rgba(0,0,0,0.3); 
+    overflow-y: auto;   /* Esto activa el scroll */
+">
+    <h3>🚨 Registrar Nuevo Accidente</h3>
+
+    <!-- Campos obligatorios -->
+    <input type="date" id="fecha" placeholder="Fecha Accidente"><br><br>
+    <input type="number" id="hora" placeholder="Hora (0-23)"><br><br>
+    <input type="text" id="modalidad" placeholder="Modalidad"><br><br>
+    <input type="number" id="fallecidos" placeholder="Fallecidos"><br><br>
+    <input type="number" id="heridos" placeholder="Heridos"><br><br>
+    <input type="number" step="0.000001" id="latitud" placeholder="Latitud"><br><br>
+    <input type="number" step="0.000001" id="longitud" placeholder="Longitud"><br><br>
+
+    <!-- Campos adicionales opcionales -->
+    <input type="text" id="fecha_corte" placeholder="Fecha Corte"><br><br>
+    <input type="text" id="nro_reporte" placeholder="Nro Reporte"><br><br>
+    <input type="text" id="progresiva" placeholder="Progresiva"><br><br>
+    <input type="text" id="codigo_via" placeholder="Código Vía"><br><br>
+    <input type="text" id="departamento" placeholder="data"><br><br>
+    <input type="text" id="provincia" placeholder="Provincia"><br><br>
+    <input type="text" id="distrito" placeholder="Distrito"><br><br>
+
+    <button onclick="enviarAccidente()">💾 Guardar</button>
+    <button onclick="cerrarModal()">❌ Cancelar</button>
+</div>
+
+</div>
+</div>
+ 
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        // Inicializar mapa centrado en Perú
+        const map = L.map('map').setView([-9.19, -75.0152], 6);
+        
+        // Capa de OpenStreetMap
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors',
+            maxZoom: 18
+        }).addTo(map);
+        
+        // Variables globales para control
+        let clusterLayers = [];
+        let anomalyLayers = [];
+        
+        // Funciones de control del mapa
+        function resetView() {
+            map.setView([-9.19, -75.0152], 6);
+        }
+        
+        function showRiskZones() {
+            const bounds = L.latLngBounds(clusterLayers.map(l => l.getLatLng()));
+            if (bounds.isValid()) map.fitBounds(bounds);
+        }
+        
+        function showAnomalies() {
+            const bounds = L.latLngBounds(anomalyLayers.map(l => l.getLatLng()));
+            if (bounds.isValid()) map.fitBounds(bounds);
+        }
+        
+        // ===============================
+        // AUTO-REFRESH SYSTEM
+        // ===============================
+        
+        function showUpdateNotification() {
+            const notification = document.getElementById('update-notification');
+            notification.classList.add('show');
+            setTimeout(() => {
+                notification.classList.remove('show');
+            }, 3000);
+        }
+        
+        function updateLiveIndicator(isUpdating) {
+            const indicator = document.getElementById('live-indicator');
+            const status = document.getElementById('live-status');
+            
+            if (isUpdating) {
+                indicator.classList.add('updating');
+                status.textContent = 'Actualizando...';
+            } else {
+                indicator.classList.remove('updating');
+                status.textContent = 'Monitoreo en vivo';
+            }
+        }
+        
+        function addUpdateAnimation(elementId) {
+            const element = document.getElementById(elementId);
+            element.classList.add('updating');
+            setTimeout(() => {
+                element.classList.remove('updating');
+            }, 300);
+        }
+        
+        // Función para recargar estadísticas
+        function recargarStats() {
+            fetch('/api/stats')
+                .then(res => res.json())
+                .then(data => {
+                    // Animación en los números
+                    addUpdateAnimation('zonas-riesgo');
+                    addUpdateAnimation('patrones');
+                    addUpdateAnimation('anomalias');
+                    addUpdateAnimation('total-accidentes');
+                    
+                    // Actualizar valores
+                    document.getElementById('zonas-riesgo').textContent = data.zonas_riesgo;
+                    document.getElementById('patrones').textContent = data.patrones;
+                    document.getElementById('anomalias').textContent = data.anomalias_recientes;
+                    
+                    const total = data.patrones_detectados.reduce((sum, p) => sum + p.total, 0);
+                    document.getElementById('total-accidentes').textContent = total.toLocaleString();
+                    
+                    // Actualizar zona peligrosa
+                    const zonaPeligrosa = document.getElementById('zona-peligrosa');
+                    zonaPeligrosa.innerHTML = `
+                        <h3>🔴 Zona Más Peligrosa</h3>
+                        <div class="zona-stat">
+                            <span>📍 Ubicación:</span>
+                            <strong>${data.zona_peligrosa.departamento}</strong>
+                        </div>
+                        <div class="zona-stat">
+                            <span>🔢 Cluster:</span>
+                            <strong>#${data.zona_peligrosa.cluster_id}</strong>
+                        </div>
+                        <div class="zona-stat">
+                            <span>📊 Accidentes:</span>
+                            <strong>${data.zona_peligrosa.total_accidentes}</strong>
+                        </div>
+                        <div class="zona-stat">
+                            <span>💀 Fallecidos:</span>
+                            <strong style="color: #e74c3c;">${data.zona_peligrosa.fallecidos}</strong>
+                        </div>
+                        <div class="zona-stat">
+                            <span>🚑 Heridos:</span>
+                            <strong style="color: #f39c12;">${data.zona_peligrosa.heridos}</strong>
+                        </div>
+                        <div class="zona-stat">
+                            <span>⏰ Hora pico:</span>
+                            <strong>${data.zona_peligrosa.hora_pico}:00</strong>
+                        </div>
+                    `;
+                    
+                    // Actualizar patrones
+                    const patronesList = document.getElementById('patrones-list');
+                    patronesList.innerHTML = data.patrones_detectados.map(patron => `
+                        <li class="patron-item">
+                            <div class="patron-name">
+                                Pattern ${patron.id}: ${patron.descripcion}
+                                <span class="patron-badge">${patron.porcentaje}%</span>
+                            </div>
+                            <div class="patron-stats">📊 ${patron.total} accidentes registrados</div>
+                        </li>
+                    `).join('');
+                })
+                .catch(err => console.error('Error recargando stats:', err));
+        }
+        
+        // Función para recargar mapa
+        function recargarMapa() {
+            // Limpiar capas existentes
+            clusterLayers.forEach(layer => map.removeLayer(layer));
+            anomalyLayers.forEach(layer => map.removeLayer(layer));
+            clusterLayers = [];
+            anomalyLayers = [];
+            
+            // Cargar datos nuevos
+            fetch('/api/map_data')
+                .then(res => res.json())
+                .then(data => {
+                    // Dibujar clusters
+                    data.clusters.forEach(cluster => {
+                        const circle = L.circle([cluster.centro_lat, cluster.centro_lon], {
+                            color: cluster.color,
+                            fillColor: cluster.color,
+                            fillOpacity: 0.25,
+                            radius: 30000,
+                            weight: 2
+                        }).addTo(map).bindPopup(`
+                            <b style="color: ${cluster.color}">🔴 Zona de Riesgo ${cluster.nivel_riesgo.toUpperCase()}</b><br>
+                            <strong>Cluster:</strong> #${cluster.cluster_id}<br>
+                            <strong>Accidentes:</strong> ${cluster.total_accidentes}<br>
+                            <em>Click en los puntos para más detalles</em>
+                        `);
+                        
+                        clusterLayers.push(circle);
+                        
+                        cluster.puntos.slice(0, 15).forEach(punto => {
+                            const marker = L.circleMarker([punto.LATITUD, punto.LONGITUD], {
+                                radius: 5,
+                                fillColor: cluster.color,
+                                color: '#fff',
+                                weight: 2,
+                                fillOpacity: 0.9
+                            }).addTo(map).bindPopup(`
+                                <div style="min-width: 200px;">
+                                    <h4 style="margin: 0 0 10px 0; color: ${cluster.color}">
+                                        ${punto.MODALIDAD_ACC}
+                                    </h4>
+                                    <p style="margin: 5px 0; font-size: 13px;">
+                                        <strong>📅 Fecha:</strong> ${punto.FECHA_ACC.split('T')[0]}<br>
+                                        <strong>💀 Fallecidos:</strong> ${punto.CANT_FALLECIDOS}<br>
+                                        <strong>🚑 Heridos:</strong> ${punto.CANT_HERIDOS}
+                                    </p>
+                                </div>
+                            `);
+                            
+                            clusterLayers.push(marker);
+                        });
+                    });
+                    
+                    // Dibujar anomalías
+                    data.anomalias.forEach(anomalia => {
+                        const marker = L.circleMarker([anomalia.LATITUD, anomalia.LONGITUD], {
+                            radius: 8,
+                            fillColor: '#6c757d',
+                            color: '#fff',
+                            weight: 3,
+                            fillOpacity: 1
+                        }).addTo(map).bindPopup(`
+                            <div style="min-width: 200px;">
+                                <h4 style="margin: 0 0 10px 0; color: #6c757d">
+                                    ⚠️ ANOMALÍA DETECTADA
+                                </h4>
+                                <p style="margin: 5px 0; font-size: 13px;">
+                                    <strong>Tipo:</strong> ${anomalia.MODALIDAD_ACC}<br>
+                                    <strong>📅 Fecha:</strong> ${anomalia.FECHA_ACC.split('T')[0]}<br>
+                                    <strong>💀 Fallecidos:</strong> ${anomalia.CANT_FALLECIDOS}
+                                </p>
+                                <p style="margin-top: 10px; font-size: 12px; color: #6c757d; font-style: italic;">
+                                    Patrón inusual detectado por el algoritmo
+                                </p>
+                            </div>
+                        `);
+                        
+                        anomalyLayers.push(marker);
+                    });
+                })
+                .catch(err => console.error('Error recargando mapa:', err));
+        }
+        
+        // Verificar actualizaciones cada 5 segundos
+        function verificarActualizaciones() {
+            fetch('/api/check_updates')
+                .then(res => res.json())
+                .then(data => {
+                    if (data.updated) {
+                        console.log('🔄 Datos actualizados detectados, recargando...');
+                        updateLiveIndicator(true);
+                        
+                        // Recargar datos
+                        recargarStats();
+                        recargarMapa();
+                        
+                        // Mostrar notificación
+                        showUpdateNotification();
+                        
+                        setTimeout(() => {
+                            updateLiveIndicator(false);
+                        }, 1000);
+                    }
+                })
+                .catch(err => console.error('Error verificando actualizaciones:', err));
+        }
+        
+        // Iniciar monitoreo automático
+        setInterval(verificarActualizaciones, 5000); // Cada 5 segundos
+        
+        // ===============================
+        // CARGA INICIAL
+        // ===============================
+        
+        // Cargar estadísticas iniciales
+        recargarStats();
+        
+        // Cargar mapa inicial
+        recargarMapa();
+        
+        console.log('✓ Dashboard cargado con auto-refresh activado');
+        console.log('🔄 Verificando actualizaciones cada 5 segundos...');
+        function abrirModal() {
+    document.getElementById("modal-accidente").style.display = "block";
+}
+
+function cerrarModal() {
+    document.getElementById("modal-accidente").style.display = "none";
+}
+
+
+function enviarAccidente() {
+    const data = {
+        fecha_corte: document.getElementById("fecha_corte").value,
+        nro_reporte: document.getElementById("nro_reporte").value,
+        fecha: document.getElementById("fecha").value,
+        hora: document.getElementById("hora").value,
+        modalidad: document.getElementById("modalidad").value,
+        fallecidos: document.getElementById("fallecidos").value,
+        heridos: document.getElementById("heridos").value,
+        latitud: document.getElementById("latitud").value,
+        longitud: document.getElementById("longitud").value,
+        progresiva: document.getElementById("progresiva").value,
+        codigo_via: document.getElementById("codigo_via").value,
+        departamento: document.getElementById("departamento").value,
+        provincia: document.getElementById("provincia").value,
+        distrito: document.getElementById("distrito").value
+    };
+
+    fetch("/api/registrar_accidente", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data)
+    })
+    .then(() => {
+        alert("Accidente registrado correctamente");
+        cerrarModal();
+    });
+}
+
+    </script>
+    
+</body>
+</html>
